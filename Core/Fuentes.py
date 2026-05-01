@@ -94,7 +94,7 @@ class Fuentes():
         print("Generando tabla de posiciones [X, Y]...")
         tabla_posiciones = self.calcular_tabla_posiciones()
 
-        # 3. INGENIERÍA Y RENDERIZADO
+        # Renderizamos cada frame utilizando la sección refinada (sprite) y la tabla de posiciones precalculada.
         for i, (nueva_posicion_x, nueva_posicion_y) in enumerate(tabla_posiciones):
             imagen_modificada = self.imagen.copy()
 
