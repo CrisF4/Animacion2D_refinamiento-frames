@@ -17,7 +17,13 @@ class Area():
     def refinarPorColor(self, seccion, tolerancia=(0, 0, 0), punto_semilla=(0,0)):
         """
         Refinamiento de color mediante floodFill (crecimiento de región por semilla).
-        Todo lo conectado al punto_semilla con un color similar se vuelve transparente.
+        Los pixeles conectados al punto_semilla con un color similar se vuelve transparente.
+        Args:
+            seccion: imagen a refinar (BGR o BGRA).
+            tolerancia: tupla (tolerancia_bajo, tolerancia_alto) para el rango de colores a incluir.
+            punto_semilla: coordenada (x, y) dentro de la sección que sirve como semilla para el crecimiento.
+        Returns:
+            seccion refinada con canal alfa (BGRA) donde el fondo es transparente.
         """
         seccion = self._asegurar_canal_alfa(seccion)
         
@@ -39,7 +45,16 @@ class Area():
 
     def refinarPorBorde(self, seccion, bandera=0):
         """
-        Refinamiento por bordes utilizando el algoritmo de Canny.
+        Refinamiento por bordes utilizando el algoritmo de Canny. 
+         - Se suaviza la imagen mediante un filtro Gaussiano
+         - Se detectan los bordes con el operador Canny
+         - Se aplica operatoria morfológica para cerrar los contornos y una dilatación
+         - Se encuentra el contorno más grande para crear una máscara de silueta
+        Args:
+            seccion: imagen a refinar (BGR o BGRA).
+            bandera: 0 para mantener el contorno principal, 1 para mantener el fondo.
+        Returns:
+            seccion refinada con canal alfa (BGRA) donde el fondo es transparente.
         """
         seccion = self._asegurar_canal_alfa(seccion)
         img_gray = cv2.cvtColor(seccion, cv2.COLOR_BGRA2GRAY)
@@ -75,7 +90,9 @@ class Area():
     
     def refinarPorMascara(self, seccion, mascara_binaria):
         """
-        Refinamiento lógico de la imagen mediante una máscara externa (blanco y negro).
+        Refinamiento de la imagen mediante una máscara binaria (blanco y negro) ya sea manual o automática. 
+        Se asegura que la mascara coincida con la sección definida; 
+        
         """
         seccion = self._asegurar_canal_alfa(seccion)
         

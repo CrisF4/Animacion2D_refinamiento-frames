@@ -19,6 +19,18 @@ class Fuentes():
         return imagen
 
     def seleccionar_area(self, tipo_refinamiento, mascara_binaria=None):
+        """
+        Extrae la sección deseada de la imagen y aplica el refinamiento seleccionado.
+        Refinamiento por color: utiliza floodFill para eliminar el fondo basado en una semilla y tolerancia de color.
+        Refinamiento por bordes: utiliza Canny para detectar bordes y luego encuentra el contorno más grande para crear una máscara de silueta.
+        Refinamiento por mascara binaria: utiliza una máscara externa (manual o automática) para definir qué partes de la sección se vuelven transparentes.
+        Args:
+            tipo_refinamiento (int): 0 para color, 1 para bordes, 2 para mascara binaria.
+            mascara_binaria (numpy array): Imagen en escala de grises que define la máscara para el refinamiento por mascara binaria.
+        Returns:
+            seccion refinada con canal alfa (BGRA) donde el fondo es transparente.
+        """
+        
         seccion = self.imagen[self.area.yInicial:self.area.yInicial + self.area.alto, self.area.xInicial:self.area.xInicial + self.area.ancho]
         
         if tipo_refinamiento == 0: # refinamiento por color
@@ -29,13 +41,14 @@ class Fuentes():
         if tipo_refinamiento == 1: # refinamiento por bordes
             print("Refinando por bordes ...")
             seccion = self.area.refinarPorBorde(seccion.copy(), bandera=0)
-        
+                                                                                                                
         if tipo_refinamiento == 2: # refinamiento por mascara binaria
             if mascara_binaria is not None:
-                # Se utiliza la mascara manual
+                # Se utiliza la mascara manual. Se pasa a refinar la sección con la mascara dada (donde la mascara es blanca se vuelve transparente)
                 print("Refinando por mascara binaria manual ...")
                 seccion = self.area.refinarPorMascara(seccion.copy(), mascara_binaria=mascara_binaria)
             else:
+                # Se genera una mascara automática a partir de un umbral en escala de grises.
                 print("Refinando por mascara binaria automática ...")
                 seccion_gray = cv2.cvtColor(seccion, cv2.COLOR_BGR2GRAY)
                 _, mascara = cv2.threshold(seccion_gray, 120, 255, cv2.THRESH_BINARY)
@@ -43,56 +56,77 @@ class Fuentes():
             
         return seccion
 
+    def calcular_tabla_posiciones(self):
+        """
+        Precalcula la trayectoria de la animación. Esta es la 'Tabla de Caché de Posiciones'.
+        Returns:
+            lista de tuplas [(x1, y1), (x2, y2), ..., (xn, yn)] con las posiciones para cada frame.
+        """
+        tabla_posiciones = []
+        # Evitamos divisiones por cero si numero_imagenes es 1
+        pasos = max(1, self.numero_imagenes - 1)
+        dx = (self.posicion_final.posX - self.posicion_inicial.posX) / pasos
+        dy = (self.posicion_final.posY - self.posicion_inicial.posY) / pasos
+
+        for i in range(self.numero_imagenes):
+            x = int(self.posicion_inicial.posX + dx * i)
+            y = int(self.posicion_inicial.posY + dy * i)
+            tabla_posiciones.append((x, y))
+            
+        return tabla_posiciones
+
     def generar_fuentes(self, tipo_refinamiento, mascara_binaria=None):
+        """
+        Genera las imagenes desplazadas del objeto deseado utilizando el área seleccionada y el tipo de refinamiento.
+         - Precalcula la sección refinada (sprite) UNA SOLA VEZ para evitar procesamientos repetitivos.
+         - Precalcula la tabla de posiciones para la animación.
+         - Renderiza cada frame aplicando alpha blending para mantener la transparencia del fondo.
+         - Guarda cada frame como una imagen individual en la carpeta de salida.
+        """                                                           
         if self.imagen is None:
             return
 
-        dx = (self.posicion_final.posX - self.posicion_inicial.posX) / (self.numero_imagenes - 1)
-        dy = (self.posicion_final.posY - self.posicion_inicial.posY) / (self.numero_imagenes - 1)
+        # Extraer y refinar el "Sprite" (coche) UNA SOLA VEZ antes del bucle.
+        print("Precalculando extracción y refinamiento de la sección...")
+        sprite_cache = self.seleccionar_area(tipo_refinamiento, mascara_binaria)
+        
+        # Precalculamos el camino de la animación
+        print("Generando tabla de posiciones [X, Y]...")
+        tabla_posiciones = self.calcular_tabla_posiciones()
 
-        for i in range(self.numero_imagenes):
+        # 3. INGENIERÍA Y RENDERIZADO
+        for i, (nueva_posicion_x, nueva_posicion_y) in enumerate(tabla_posiciones):
             imagen_modificada = self.imagen.copy()
 
-            nueva_posicion_x = int(self.posicion_inicial.posX + dx * i)
-            nueva_posicion_y = int(self.posicion_inicial.posY + dy * i)
-
-            seccion_desplazada = self.seleccionar_area(tipo_refinamiento, mascara_binaria)
-
-            # Calcular el área efectiva de la sección desplazada que puede ser insertada
-            alto_efectivo = min(seccion_desplazada.shape[0], imagen_modificada.shape[0] - nueva_posicion_y)
-            ancho_efectivo = min(seccion_desplazada.shape[1], imagen_modificada.shape[1] - nueva_posicion_x)
+            # Calculamos el área efectiva contra el sprite guardado en caché
+            alto_efectivo = min(sprite_cache.shape[0], imagen_modificada.shape[0] - nueva_posicion_y)
+            ancho_efectivo = min(sprite_cache.shape[1], imagen_modificada.shape[1] - nueva_posicion_x)
 
             if alto_efectivo <= 0 or ancho_efectivo <= 0:
-                print("La sección desplazada está fuera de los límites de la imagen.")
+                print(f"Advertencia: En el frame {i+1} la sección desplazada está fuera de límites.")
                 continue
 
-            # Asegurarse de que solo se inserte la parte de la sección desplazada que encaja dentro de la imagen destino
-            seccion_para_insertar = seccion_desplazada[:alto_efectivo, :ancho_efectivo]
+            # Tomamos la porción del sprite (en cache) que sí cabe en el mapa
+            seccion_para_insertar = sprite_cache[:alto_efectivo, :ancho_efectivo]
 
             # Alpha Blending (Mezcla de colores y transparencia)
             if seccion_para_insertar.shape[2] == 4:
-                # Separar el RGB (color) del A (transparencia) del personaje
                 bgr_seccion = seccion_para_insertar[:, :, :3]
-                alpha_seccion = seccion_para_insertar[:, :, 3] / 255.0 # Mapear canal Alpha entre 0.0 - 1.0
+                alpha_seccion = seccion_para_insertar[:, :, 3] / 255.0
                 
-                # Para realizar operaciones de matrices nativas más rápido, apilamos la matriz alpha en 3 canales 
-                # (uno para Blue, uno Green, otro para Red).
                 alpha_3d = np.stack([alpha_seccion] * 3, axis=2)
 
-                # Tomar la porción idéntica del fondo (ROI -> Region of Interest) de la imagen grandota y original
                 roi_fondo = imagen_modificada[nueva_posicion_y:nueva_posicion_y + alto_efectivo,
                                               nueva_posicion_x:nueva_posicion_x + ancho_efectivo]
 
-                # Aplicar fórmula de Blend: (Color del frente * Transparencia del frente) + (Color del fondo * (1 - Transparencia frente))
                 mezcla = (bgr_seccion * alpha_3d + roi_fondo * (1.0 - alpha_3d)).astype(np.uint8)
 
-                # Insertar la nueva caja mezclada encima de la original
                 imagen_modificada[nueva_posicion_y:nueva_posicion_y + alto_efectivo,
                                   nueva_posicion_x:nueva_posicion_x + ancho_efectivo] = mezcla
             else:
-                # Si la imagen recortada solo tiene 3 canales o ningún refinamiento (sin Canal Alpha), se incrusta normal y cuadrada
                 imagen_modificada[nueva_posicion_y:nueva_posicion_y + alto_efectivo,
                                   nueva_posicion_x:nueva_posicion_x + ancho_efectivo] = seccion_para_insertar
 
             cv2.imwrite(f'imagenes_salida/imagen_desplazada_{i + 1:02d}.jpg', imagen_modificada)
+            print(f"Renderizando frame {i + 1}/{self.numero_imagenes} procesado en [X:{nueva_posicion_x}, Y:{nueva_posicion_y}]")
 
