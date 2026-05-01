@@ -24,5 +24,5 @@ fuentes = Fuentes("prueba_autos.jpg", Area(x_inicial, y_inicial, ancho, alto), P
 # 0: refinamiento por color
 # 1: refinamiento por bordes
 # 2: refinamiento por mascara binaria (manual o automática)
-fuentes.generar_fuentes(1, mascara_binaria)
+fuentes.generar_fuentes(1, None)
 
